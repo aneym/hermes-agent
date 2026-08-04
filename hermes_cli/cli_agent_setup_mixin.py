@@ -18,6 +18,8 @@ import sys
 
 from rich.markup import escape as _escape
 
+from hermes_cli.terminal_title import emit_title_for_session
+
 
 class CLIAgentSetupMixin:
     """Agent construction + session-resume display methods for ``HermesCLI``."""
@@ -557,6 +559,7 @@ class CLIAgentSetupMixin:
                     self.agent._ensure_db_session()
                     if self.agent._session_db_created:
                         self._session_db.set_session_title(self.session_id, self._pending_title)
+                        emit_title_for_session(self.session_id, self._pending_title)
                         _cprint(f"  Session title applied: {self._pending_title}")
                         self._pending_title = None
                     # else: row creation failed transiently — keep _pending_title for retry
@@ -614,6 +617,9 @@ class CLIAgentSetupMixin:
             resolved_meta = self._session_db.get_session(self.session_id)
             if resolved_meta:
                 session_meta = resolved_meta
+
+        if session_meta.get("title"):
+            emit_title_for_session(self.session_id, session_meta["title"])
 
         model_history, display_history = self._session_db.get_resume_conversations(self.session_id)
         restored = model_history

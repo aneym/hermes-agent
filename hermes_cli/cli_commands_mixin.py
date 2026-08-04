@@ -38,6 +38,7 @@ from hermes_cli.browser_connect import (
     local_port_in_use,
     manual_chrome_debug_command,
 )
+from hermes_cli.terminal_title import emit_title_for_session
 
 
 class CLICommandsMixin:
@@ -977,6 +978,8 @@ class CLICommandsMixin:
         self._resumed = True
         self._pending_title = None
         _sync_process_session_id(target_id)
+        if session_meta.get("title"):
+            emit_title_for_session(target_id, session_meta["title"])
 
         # Load conversation history (strip transcript-only metadata entries).
         # repair_alternation: this /resume feeds LIVE REPLAY — ``restored``

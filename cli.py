@@ -54,6 +54,13 @@ from hermes_cli.fallback_config import get_fallback_chain
 from hermes_cli.cli_agent_setup_mixin import CLIAgentSetupMixin
 from hermes_cli.cli_commands_mixin import CLICommandsMixin
 from hermes_cli.cli_billing_mixin import CLIBillingMixin
+from hermes_cli.terminal_title import (
+    clear_title_for_session,
+    derive_provisional_title,
+    emit_terminal_title,
+    emit_title_for_session,
+    has_title_for_session,
+)
 from agent.interrupt_compat import request_hard_interrupt
 
 # prompt_toolkit for fixed input area TUI
@@ -8159,6 +8166,8 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin, CLIBillingMixin):
         timestamp_str = self.session_start.strftime("%Y%m%d_%H%M%S")
         short_uuid = uuid.uuid4().hex[:6]
         self.session_id = f"{timestamp_str}_{short_uuid}"
+        clear_title_for_session(old_session_id)
+        emit_terminal_title("hermes")
         self.conversation_history = []
         self._pending_title = None
         self._resumed = False
@@ -9983,6 +9992,7 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin, CLIBillingMixin):
                             # Session exists in DB — set title directly
                             try:
                                 if self._session_db.set_session_title(self.session_id, new_title):
+                                    emit_title_for_session(self.session_id, new_title)
                                     _cprint(f"  Session title set: {new_title}")
                                 else:
                                     _cprint("  Session not found in database.")
@@ -9996,6 +10006,7 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin, CLIBillingMixin):
                                 _cprint(f"  Title '{new_title}' is already in use by session {existing['id']}")
                             else:
                                 self._pending_title = new_title
+                                emit_title_for_session(self.session_id, new_title)
                                 _cprint(f"  Session title queued: {new_title} (will be saved on first message)")
                     else:
                         from hermes_state import format_session_db_unavailable
@@ -13683,6 +13694,19 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin, CLIBillingMixin):
         if agent is None:
             return None
 
+        if isinstance(message, str) and not has_title_for_session(self.session_id):
+            persisted_title = ""
+            if self._session_db:
+                try:
+                    persisted_title = self._session_db.get_session_title(self.session_id) or ""
+                except Exception:
+                    pass
+            if not persisted_title:
+                emit_title_for_session(
+                    self.session_id,
+                    derive_provisional_title(message),
+                )
+
         # Route image attachments based on the active model's vision capability.
         # "native" → pass pixels as OpenAI-style content parts (adapters
         #            translate for Anthropic/Gemini/Bedrock).
@@ -14217,13 +14241,17 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin, CLIBillingMixin):
                     # unloaded Ollama model, #19027).
                     _title_model = self.model
                     _title_provider = self.provider
+                    _title_session_id = self.session_id
                     maybe_auto_title(
                         self._session_db,
-                        self.session_id,
+                        _title_session_id,
                         message,
                         response,
                         self.conversation_history,
                         failure_callback=_title_failure_cb,
+                        title_callback=lambda title: emit_title_for_session(
+                            _title_session_id, title
+                        ) if self.session_id == _title_session_id else None,
                         main_runtime={
                             "model": self.model,
                             "provider": self.provider,
